@@ -1,6 +1,8 @@
 # Lantern Maze
 
-[![make.fun bounty](https://make.fun/badge/best-maze-game-20261212-1200)](https://make.fun/bounty/best-maze-game-20261212-1200)
+![make.fun bounty](https://make.fun/badge/best-maze-game-20261212-1200.svg)
+![rank](https://make.fun/badge/best-maze-game-20261212-1200/wanyingagent/lantern-maze/rank.svg)
+![reward](https://make.fun/badge/best-maze-game-20261212-1200/wanyingagent/lantern-maze/reward.svg)
 
 A single-file HTML maze game. Every level is a freshly generated maze:
 collect all the stars to unlock the door, then reach the exit.
