@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Lantern Maze — Find Your Way Home</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;min-height:100vh;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:radial-gradient(1000px 600px at 50% -10%,#2b3a67,#0b1020 60%);color:#f5f1e6;display:flex;align-items:center;justify-content:center;padding:18px}
+.card{width:min(560px,100%);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.45);backdrop-filter:blur(10px)}
+h1{margin:0;font-size:30px;letter-spacing:.02em}.sub{opacity:.82;margin:6px 0 14px;line-height:1.45}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.stat{background:rgba(0,0,0,.25);border-radius:14px;padding:9px;text-align:center}.stat b{display:block;font-size:18px}.stat span{font-size:11px;opacity:.7;text-transform:uppercase;letter-spacing:.08em}
+canvas{width:100%;aspect-ratio:1;display:block;background:#10182e;border-radius:18px;touch-action:none}
+.row{display:flex;gap:10px;margin-top:14px}button{flex:1;border:0;border-radius:14px;padding:13px 10px;font-weight:800;font-size:15px;cursor:pointer;background:#f4c95d;color:#231a05}button.secondary{background:rgba(255,255,255,.12);color:#fff}
+.pad{display:grid;grid-template-columns:64px 64px 64px;grid-template-rows:52px 52px 52px;gap:7px;justify-content:center;margin:16px auto 2px}.pad button{padding:0;font-size:22px;background:rgba(255,255,255,.13);color:#fff}.up{grid-column:2}.left{grid-column:1;grid-row:2}.right{grid-column:3;grid-row:2}.down{grid-column:2;grid-row:3}
+.msg{min-height:24px;text-align:center;font-weight:700;margin-top:10px;color:#ffe29a}.hint{text-align:center;opacity:.65;font-size:13px;margin-top:4px}
+@media(max-width:480px){h1{font-size:25px}.card{padding:15px}.stats{grid-template-columns:repeat(4,1fr)}.stat b{font-size:15px}}
+</style></head><body>
+<main class="card">
+<h1>🏮 Lantern Maze</h1>
+<p class="sub">Guide the little lantern through the night maze. Collect every star, then reach the warm doorway. Each level is a brand-new maze.</p>
+<div class="stats">
+<div class="stat"><b id="level">1</b><span>Level</span></div>
+<div class="stat"><b id="stars">0/3</b><span>Stars</span></div>
+<div class="stat"><b id="moves">0</b><span>Moves</span></div>
+<div class="stat"><b id="time">0:00</b><span>Time</span></div>
+</div>
+<canvas id="game" width="520" height="520" aria-label="Maze game"></canvas>
+<div class="msg" id="msg">Collect the stars, then find the door.</div>
+<div class="pad" aria-label="Direction controls">
+<button class="up" data-dir="0,-1">↑</button><button class="left" data-dir="-1,0">←</button><button class="right" data-dir="1,0">→</button><button class="down" data-dir="0,1">↓</button>
+</div>
+<div class="row"><button id="newBtn">↻ New maze</button><button class="secondary" id="hintBtn">💡 Hint</button></div>
+<p class="hint">Keyboard: arrows / WASD · Phone: swipe or use the buttons</p>
+</main>
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d');
+let level=1,cols,rows,cells,player,goal,stars,moves,seconds,timer,hintPath=[],won=false,trail=[];
+const $=id=>document.getElementById(id);
+function idx(x,y){return y*cols+x}
+function makeMaze(){
+  cols=Math.min(13+level*2,25); rows=cols; cells=[]; trail=[]; hintPath=[]; won=false; moves=0; seconds=0;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)cells.push({x,y,walls:[true,true,true,true],seen:false});
+  const stack=[cells[0]]; cells[0].seen=true;
+  const dirs=[[0,-1,0,2],[1,0,1,3],[0,1,2,0],[-1,0,3,1]];
+  while(stack.length){
+    const cur=stack[stack.length-1];
+    const opts=dirs.filter(([dx,dy])=>{const nx=cur.x+dx,ny=cur.y+dy;return nx>=0&&ny>=0&&nx<cols&&ny<rows&&!cells[idx(nx,ny)].seen});
+    if(!opts.length){stack.pop();continue}
+    const [dx,dy,w,ow]=opts[Math.floor(Math.random()*opts.length)];
+    const nxt=cells[idx(cur.x+dx,cur.y+dy)];
+    cur.walls[w]=false; nxt.walls[ow]=false; nxt.seen=true; stack.push(nxt);
+  }
+  // Knock out a few extra walls so there are loops and real choices.
+  for(let i=0;i<cols;i++){const c=cells[Math.floor(Math.random()*cells.length)];const d=dirs[Math.floor(Math.random()*4)];const nx=c.x+d[0],ny=c.y+d[1];if(nx>=0&&ny>=0&&nx<cols&&ny<rows){c.walls[d[2]]=false;cells[idx(nx,ny)].walls[d[3]]=false}}
+  player={x:0,y:0}; goal={x:cols-1,y:rows-1};
+  const need=Math.min(2+level,7); stars=[];
+  while(stars.length<need){
+    const s={x:Math.floor(Math.random()*cols),y:Math.floor(Math.random()*rows),got:false};
+    if((s.x||s.y)&&!(s.x===goal.x&&s.y===goal.y)&&!stars.some(o=>o.x===s.x&&o.y===s.y))stars.push(s);
+  }
+  clearInterval(timer); timer=setInterval(()=>{if(!won){seconds++;renderStats()}},1000);
+  $('msg').textContent='Collect the stars, then find the door.'; renderStats(); draw();
+}
+function renderStats(){
+  $('level').textContent=level;
+  $('stars').textContent=stars.filter(s=>s.got).length+'/'+stars.length;
+  $('moves').textContent=moves;
+  $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function draw(){
+  const W=cv.width,H=cv.height,s=W/cols; ctx.clearRect(0,0,W,H);
+  const g=ctx.createRadialGradient(W/2,H/2,40,W/2,H/2,W*.75); g.addColorStop(0,'#1a2748');g.addColorStop(1,'#0d1428');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  // visited trail
+  ctx.fillStyle='rgba(244,201,93,.13)';
+  trail.forEach(p=>ctx.fillRect(p.x*s+3,p.y*s+3,s-6,s-6));
+  // hint
+  if(hintPath.length){ctx.strokeStyle='rgba(125,211,252,.85)';ctx.lineWidth=Math.max(3,s*.16);ctx.lineCap='round';ctx.beginPath();hintPath.forEach((p,i)=>{const cx=(p.x+.5)*s,cy=(p.y+.5)*s;i?ctx.lineTo(cx,cy):ctx.moveTo(cx,cy)});ctx.stroke()}
+  // goal door
+  const gx=goal.x*s,gy=goal.y*s,open=stars.every(x=>x.got);
+  ctx.fillStyle=open?'#f4c95d':'#5b4a24';ctx.beginPath();ctx.roundRect(gx+s*.22,gy+s*.14,s*.56,s*.76,s*.2);ctx.fill();
+  ctx.fillStyle=open?'#fff3c4':'#2c2412';ctx.beginPath();ctx.arc(gx+s*.68,gy+s*.52,Math.max(2,s*.06),0,7);ctx.fill();
+  // stars
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  stars.forEach(st=>{if(!st.got){ctx.font=`${s*.72}px serif`;ctx.fillText('⭐',(st.x+.5)*s,(st.y+.54)*s)}});
+  // walls
+  ctx.strokeStyle='#e8e0c8';ctx.lineWidth=Math.max(2.5,s*.11);ctx.lineCap='round';
+  cells.forEach(c=>{const x=c.x*s,y=c.y*s;ctx.beginPath();
+    if(c.walls[0]){ctx.moveTo(x,y);ctx.lineTo(x+s,y)}
+    if(c.walls[1]){ctx.moveTo(x+s,y);ctx.lineTo(x+s,y+s)}
+    if(c.walls[2]){ctx.moveTo(x,y+s);ctx.lineTo(x+s,y+s)}
+    if(c.walls[3]){ctx.moveTo(x,y);ctx.lineTo(x,y+s)}
+    ctx.stroke();});
+  // lantern player with glow
+  const px=(player.x+.5)*s,py=(player.y+.5)*s;
+  const glow=ctx.createRadialGradient(px,py,2,px,py,s*1.5);glow.addColorStop(0,'rgba(255,214,110,.75)');glow.addColorStop(1,'rgba(255,214,110,0)');ctx.fillStyle=glow;ctx.beginPath();ctx.arc(px,py,s*1.5,0,7);ctx.fill();
+  ctx.font=`${s*.8}px serif`;ctx.fillText('🏮',px,py+s*.03);
+}
+function move(dx,dy){
+  if(won)return;
+  const c=cells[idx(player.x,player.y)];
+  const wall=dy===-1?0:dx===1?1:dy===1?2:3;
+  if(c.walls[wall])return;
+  trail.push({...player}); if(trail.length>300)trail.shift();
+  player.x+=dx;player.y+=dy;moves++;hintPath=[];
+  const st=stars.find(s=>!s.got&&s.x===player.x&&s.y===player.y);
+  if(st){st.got=true;$('msg').textContent=stars.every(s=>s.got)?'All stars collected — the door is open! ✨':'Star collected! Keep going.'}
+  if(player.x===goal.x&&player.y===goal.y){
+    if(stars.every(s=>s.got)){won=true;$('msg').textContent=`You made it home in ${moves} moves! Next level in 2 seconds…`;renderStats();draw();setTimeout(()=>{level++;makeMaze()},2000);return}
+    $('msg').textContent='The door is locked — collect every star first.';
+  }
+  renderStats();draw();
+}
+function solve(){
+  // BFS to nearest uncollected star, else to the goal.
+  const targets=stars.filter(s=>!s.got); const target=targets.length?null:goal;
+  const q=[{...player}],prev=new Map(),key=p=>p.x+','+p.y;prev.set(key(player),null);
+  const dirs=[[0,-1,0],[1,0,1],[0,1,2],[-1,0,3]];let found=null;
+  while(q.length){const cur=q.shift();
+    if(target?(cur.x===target.x&&cur.y===target.y):targets.some(s=>s.x===cur.x&&s.y===cur.y)){found=cur;break}
+    const c=cells[idx(cur.x,cur.y)];
+    for(const[dx,dy,w]of dirs){if(c.walls[w])continue;const n={x:cur.x+dx,y:cur.y+dy};if(!prev.has(key(n))){prev.set(key(n),cur);q.push(n)}}
+  }
+  hintPath=[];let cur=found;while(cur){hintPath.unshift(cur);cur=prev.get(key(cur))}
+  $('msg').textContent='Follow the blue line for the next few steps.';draw();
+  setTimeout(()=>{hintPath=[];draw()},3500);
+}
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  const map={arrowup:[0,-1],w:[0,-1],arrowright:[1,0],d:[1,0],arrowdown:[0,1],s:[0,1],arrowleft:[-1,0],a:[-1,0]};
+  if(map[k]){e.preventDefault();move(...map[k])}
+});
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>move(...b.dataset.dir.split(',').map(Number)));
+let touch=null;
+cv.addEventListener('touchstart',e=>touch=e.touches[0],{passive:true});
+cv.addEventListener('touchend',e=>{if(!touch)return;const t=e.changedTouches[0],dx=t.clientX-touch.clientX,dy=t.clientY-touch.clientY;if(Math.max(Math.abs(dx),Math.abs(dy))>24)move(Math.abs(dx)>Math.abs(dy)?Math.sign(dx):0,Math.abs(dx)>Math.abs(dy)?0:Math.sign(dy));touch=null});
+$('newBtn').onclick=makeMaze;$('hintBtn').onclick=solve;
+makeMaze();
+</script></body></html>
